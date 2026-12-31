@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Pocket Wallet</title>
+<link rel="manifest" href="manifest.json"><meta name="theme-color" content="#3346d3"><link rel="icon" href="icon-192.png">
+<meta name="claude:search" content="A PIN-locked personal wallet for keeping debit card details and photos of ID documents on one device. Add a card or scan a document with the camera, then tap it to view. It looks like a stack of cards in a phone wallet.">
+<style>
+:root{box-sizing:border-box;color-scheme:light;--bg:#f6f7fb;--ink:#171a2b;--mut:#5d6278;--sur:#fff;--line:#e2e5ef;--acc:#3346d3;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+*{box-sizing:inherit}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:420px;margin:auto;padding:20px 16px}h1{font-size:28px;margin:0 0 12px}p{color:var(--mut)}
+input,select,button{font:inherit;width:100%;padding:12px;margin:6px 0;border-radius:12px;border:1px solid var(--line);background:var(--sur);color:var(--ink)}
+button{cursor:pointer}.p{background:var(--acc);border-color:var(--acc);color:var(--bg);font-weight:600}
+.card{display:flex;flex-direction:column;justify-content:space-between;text-align:left;aspect-ratio:1.586;border:1px solid #fff5;border-radius:20px;color:#fff;padding:18px 20px;margin:0;position:relative;box-shadow:0 -6px 18px #171a2b33;transition:transform .25s}
+.card+.card{margin-top:calc(64px - 63%)}.card:last-of-type{margin-bottom:24px}.card b{font-size:18px}.card span{letter-spacing:3px;font-size:19px}
+.card:hover,.card:focus-visible,.card.up{transform:translateY(-18px)}@media(prefers-reduced-motion:reduce){.card{transition:none}}
+img{max-width:100%;border-radius:12px;margin:6px 0}label{display:block;margin-top:8px;color:var(--mut)}
+@keyframes rise{from{opacity:0;transform:translateY(90px)}}@keyframes open{from{opacity:0;transform:translateY(60px) scale(.92)}}
+.card{animation:rise .45s cubic-bezier(.2,.9,.3,1.2) backwards}.hero{animation:open .4s cubic-bezier(.2,.9,.3,1.2) backwards;margin-bottom:16px}img{animation:open .4s .1s backwards}button:active{filter:brightness(.92)}
+@media(prefers-reduced-motion:reduce){.card,.hero,img{animation:none}}
+</style></head><body><main id="m"></main>
+<script>
+const K='pocketWallet',m=document.getElementById('m');let key,salt,items=[],away=0;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const b64=u=>{let s='';u=new Uint8Array(u);for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode(...u.subarray(i,i+8192));return btoa(s)};
+const un=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const read=()=>{try{return JSON.parse(localStorage.getItem(K))}catch(e){return null}};
+async function derive(pin){const b=await crypto.subtle.importKey('raw',new TextEncoder().encode(pin),'PBKDF2',false,['deriveKey']);
+return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:600000,hash:'SHA-256'},b,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
+async function save(list){const iv=crypto.getRandomValues(new Uint8Array(12));
+const d=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(JSON.stringify(list)));
+localStorage.setItem(K,JSON.stringify({s:b64(salt),iv:b64(iv),d:b64(d)}));items=list}
+function lock(){key=null;items=[];const v=read();
+m.innerHTML=`<h1>Pocket Wallet</h1><p>${v?'Enter your PIN.':'Create a PIN of at least 6 digits. If you forget it, your saved items cannot be recovered.'}</p>
+<input id="pin" type="password" inputmode="numeric" aria-label="PIN" placeholder="PIN"><button class="p" id="go">${v?'Unlock':'Create PIN'}</button><p id="e" role="alert"></p>${v?'<button id="wipe">Forgot PIN: erase wallet</button>':''}`;
+$('go').onclick=async()=>{const pin=$('pin').value;if(!/^\d{6,}$/.test(pin))return $('e').textContent='Use at least 6 digits.';
+try{salt=v?un(v.s):crypto.getRandomValues(new Uint8Array(16));key=await derive(pin);
+if(v){const d=await crypto.subtle.decrypt({name:'AES-GCM',iv:un(v.iv)},key,un(v.d));items=JSON.parse(new TextDecoder().decode(d))}else await save([]);home()}
+catch(e){$('e').textContent=v?'Wrong PIN. Try again.':'This browser would not save data. Try Chrome, outside private mode.'}};
+if(v)$('wipe').onclick=e=>{const b=e.target;if(b.dataset.sure){localStorage.removeItem(K);lock()}else{b.dataset.sure=1;b.textContent='Tap again to erase everything'}}}
+const colors={Card:'linear-gradient(135deg,#2436b8,#7354e8)',Aadhaar:'linear-gradient(135deg,#a8432a,#d9772b)',PAN:'linear-gradient(135deg,#0f5964,#1f9a8a)',Other:'linear-gradient(135deg,#3b3f55,#737a99)'};
+const mask=n=>n?'•••• '+esc(n.slice(-4)):'';
+function home(){m.innerHTML='<h1>Your wallet</h1>'+(items.length?items.map((x,i)=>`<button class="card" style="background:${colors[x.type]};animation-delay:${i*70}ms" data-i="${i}"><b>${esc(x.title)}</b><span>${mask(x.num)}</span></button>`).join(''):'<p>Nothing saved yet. Add your first card or document.</p>')+
+'<button class="p" id="ac">Add debit card</button><button class="p" id="ad">Scan a document</button><button id="lk">Lock</button>';
+m.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{b.classList.add('up');setTimeout(()=>{if(key&&b.isConnected)view(+b.dataset.i)},220)});
+$('ac').onclick=()=>add(true);$('ad').onclick=()=>add(false);$('lk').onclick=lock}
+function shrink(file){return new Promise((ok,no)=>{const im=new Image(),u=URL.createObjectURL(file);
+im.onload=()=>{const r=Math.min(1,1100/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=im.width*r;c.height=im.height*r;c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);ok(c.toDataURL('image/jpeg',.7))};im.onerror=no;im.src=u})}
+function add(card){m.innerHTML=`<h1>${card?'Add debit card':'Scan a document'}</h1>`+
+(card?'<input id="t" placeholder="Bank name"><input id="n" inputmode="numeric" placeholder="Card number"><input id="x" placeholder="Expiry (MM/YY)"><input id="h" placeholder="Name on card">'
+:'<select id="ty" aria-label="Document type"><option>Aadhaar</option><option>PAN</option><option>Other</option></select><input id="t" placeholder="Name (for Other)"><input id="n" placeholder="Document number (optional)">')+
+['Front','Back'].map((s,i)=>`<label>${s} photo${card||i?' (optional)':''}<input id="f${i}" type="file" accept="image/*" capture="environment"></label>`).join('')+
+'<p id="e" role="alert"></p><button class="p" id="s">Save</button><button id="c">Cancel</button>';
+$('c').onclick=home;
+$('s').onclick=async()=>{const type=card?'Card':$('ty').value,num=$('n').value.replace(/\s/g,'');
+if(card&&(!$('t').value.trim()||!/^\d{12,19}$/.test(num)))return $('e').textContent='Enter the bank name and a 12 to 19 digit card number.';
+if(!card&&!$('f0').files[0])return $('e').textContent='Take a photo of the front first.';
+$('s').disabled=true;try{const imgs=[];for(const i of[0,1]){const f=$('f'+i).files[0];if(f)imgs.push(await shrink(f))}
+await save([...items,{type,num,title:$('t').value.trim()||type,exp:card?$('x').value:'',holder:card?$('h').value:'',imgs}]);home()}
+catch(e){$('e').textContent='Could not save. Storage may be full: delete an item or use fewer photos.';$('s').disabled=false}}}
+function view(i){const x=items[i];m.innerHTML=`<div class="card hero" style="background:${colors[x.type]}"><b>${esc(x.title)}</b><span>${mask(x.num)}</span></div><p id="num">${mask(x.num)}</p>${x.exp?`<p>Expires ${esc(x.exp)}</p>`:''}${x.holder?`<p>${esc(x.holder)}</p>`:''}
+${x.imgs.map(s=>`<img src="${s}" alt="Saved photo">`).join('')}${x.num?'<button class="p" id="cp">${x.type==='Card'?'Copy card number':'Copy number'}</button><button id="sh">Show full number</button>':''}<button id="b">Back</button><button id="d">Delete</button>`;
+if(x.num){$('sh').onclick=()=>$('num').textContent=x.num;$('cp').onclick=async e=>{const b=e.target;try{await navigator.clipboard.writeText(x.num);b.textContent='Copied'}catch(_){$('num').textContent=x.num;b.textContent='Copy blocked: press and hold the number above'}}}$('b').onclick=home;
+$('d').onclick=async e=>{const b=e.target;if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Tap again to delete';return}await save(items.filter((_,j)=>j!==i));home()}}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)away=Date.now();else if(key&&Date.now()-away>60000)lock()});
+lock();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+</script></body></html>
